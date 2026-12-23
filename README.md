@@ -1,14 +1,24 @@
 # WatchNavigationS3
 
-Navigation companion for Apple Watch Series 3 (watchOS 8) with an iPhone route planner.
+An iPhone route planner with a companion Apple Watch navigation app, targeting iOS 15 and watchOS 8 (including Apple Watch Series 3).
 
-## Planned features
-- Search destinations and calculate walking/driving routes on iPhone with MapKit.
-- Send route coordinates and turn instructions to Apple Watch over WatchConnectivity.
-- Watch map with current location, route, follow mode, Digital Crown zoom, and haptic turn alerts.
+## Current implementation
+- Search places on iPhone with MapKit.
+- Calculate walking directions from the iPhone's current GPS position.
+- Send route coordinates and turn instructions to the paired Watch using WatchConnectivity.
+- Show the current position, destination, sampled route markers, and turn guidance on the Watch.
+- Use the Digital Crown to zoom and haptics when turn steps advance.
+- Embed the single-target watchOS app in the iPhone app; the iPhone and Watch bundle identifiers are paired.
 
-## Build
-The GitHub Actions workflow uses a macOS runner and XcodeGen to generate an Xcode project and build the iOS/watchOS targets. Device installation requires signing with your Apple Developer account.
+## Build and installation
+- GitHub Actions generates the Xcode project with XcodeGen and builds separate iOS Simulator and watchOS Simulator targets.
+- CI builds are unsigned simulator builds. They confirm compilation and packaging, but are not installable on a physical iPhone or Watch.
+- Installing on real devices or distributing through TestFlight requires Apple signing, provisioning, and an appropriately configured Apple Developer account.
 
-## Important
-Map rendering uses Apple's MapKit. The interface is inspired by familiar navigation apps; it does not access Google Maps' private data or internal APIs.
+## Known limitations
+- The Watch route is currently drawn as sampled blue map markers rather than a continuous route stroke, to retain compatibility with watchOS 8.
+- Route planning currently requests walking directions only.
+- Physical-device pairing, GPS behavior, haptics, and map performance still require testing on an actual Apple Watch Series 3.
+
+## Map data
+The app uses Apple's MapKit and does not access Google Maps' private data or internal APIs.
