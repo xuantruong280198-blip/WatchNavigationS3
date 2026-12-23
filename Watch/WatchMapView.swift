@@ -6,10 +6,11 @@ struct WatchMapView: View {
     @State private var crownZoom = 1.0
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             Text(navigation.destination)
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
+
             Map(coordinateRegion: .constant(navigation.zoomedRegion(scale: crownZoom)),
                 showsUserLocation: true,
                 annotationItems: mapPins) { item in
@@ -19,7 +20,9 @@ struct WatchMapView: View {
                             .font(.system(size: 16, weight: .bold))
                             .foregroundColor(.red)
                     } else {
-                        Circle().fill(Color.blue).frame(width: 4, height: 4)
+                        Circle()
+                            .fill(Color.blue)
+                            .frame(width: 5, height: 5)
                     }
                 }
             }
@@ -27,25 +30,35 @@ struct WatchMapView: View {
             .digitalCrownRotation($crownZoom, from: 0.5, through: 4.0, by: 0.1,
                                   sensitivity: .medium, isContinuous: false,
                                   isHapticFeedbackEnabled: true)
-            Text(navigation.instruction)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
+
+            VStack(spacing: 1) {
+                Text(navigation.instruction)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                if let distance = navigation.distanceToNextStep, distance > 0 {
+                    Text(distance >= 1000
+                         ? String(format: "%.1f km", distance / 1000)
+                         : "\(Int(distance)) m")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.yellow)
+                }
+            }
         }
         .padding(4)
     }
 
     private var mapPins: [WatchPin] {
         guard !navigation.points.isEmpty else { return [] }
-        let stride = max(1, navigation.points.count / 80)
+        let lastIndex = navigation.points.count - 1
+        let stride = max(1, Int(ceil(Double(navigation.points.count) / 180.0)))
         let routeDots = navigation.points.enumerated().compactMap { index, point -> WatchPin? in
-            guard index % stride == 0, index != navigation.points.count - 1 else { return nil }
+            guard index % stride == 0, index != lastIndex else { return nil }
             return WatchPin(coordinate: point.coordinate, isDestination: false)
         }
-        if let last = navigation.points.last {
-            return routeDots + [WatchPin(coordinate: last.coordinate, isDestination: true)]
-        }
-        return routeDots
+        return routeDots + [
+            WatchPin(coordinate: navigation.points[lastIndex].coordinate, isDestination: true)
+        ]
     }
 }
 
