@@ -17,11 +17,16 @@ struct ContentView: View {
                     }
                     .disabled(planner.isSearching)
                 }
+
                 if let route = planner.route {
-                    Map(coordinateRegion: .constant(routeRegion(route)), annotationItems: [DestinationPin(coordinate: route.polyline.coordinate)]) { pin in
-                        MapMarker(coordinate: pin.coordinate, tint: .blue)
+                    Map(
+                        coordinateRegion: .constant(routeRegion(route)),
+                        annotationItems: [DestinationPin(coordinate: route.destination.placemark.coordinate)]
+                    ) { pin in
+                        MapMarker(coordinate: pin.coordinate, tint: .red)
                     }
                     .frame(height: 220)
+
                     Text(planner.selectedName).font(.headline)
                     Button(action: planner.sendToWatch) {
                         Label("Send route to Apple Watch", systemImage: "applewatch")
@@ -34,6 +39,7 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                         .foregroundColor(.secondary)
                 }
+
                 Text(planner.status).font(.footnote).foregroundColor(.secondary)
                 List(planner.results.indices, id: \.self) { index in
                     let item = planner.results[index]
