@@ -179,39 +179,43 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate,
         }
 
         let maximumPoints = 2500
-        let availableIntervals = max(1, maximumPoints - sourceCount - 1)
-        let spacing = max(18.0, totalGeometryDistance / Double(availableIntervals))
         var points: [RoutePoint] = []
-        let first = sourcePoints[0].coordinate
-        points.append(RoutePoint(latitude: first.latitude, longitude: first.longitude))
 
-        if sourceCount > 1 {
-            for index in 1..<sourceCount {
-                let a = sourcePoints[index - 1].coordinate
-                let b = sourcePoints[index].coordinate
-                let start = CLLocation(latitude: a.latitude, longitude: a.longitude)
-                let end = CLLocation(latitude: b.latitude, longitude: b.longitude)
-                let distance = start.distance(from: end)
-                let divisions = max(1, Int(ceil(distance / spacing)))
-                for part in 1...divisions {
-                    let fraction = Double(part) / Double(divisions)
-                    points.append(RoutePoint(
-                        latitude: a.latitude + (b.latitude - a.latitude) * fraction,
-                        longitude: a.longitude + (b.longitude - a.longitude) * fraction
-                    ))
+        if sourceCount >= maximumPoints {
+            // Extremely detailed geometry: evenly sample the entire route and
+            // always retain both endpoints instead of truncating the final leg.
+            let lastSourceIndex = sourceCount - 1
+            for sampleIndex in 0..<maximumPoints {
+                let sourceIndex = Int(
+                    (Double(sampleIndex) * Double(lastSourceIndex) / Double(maximumPoints - 1)).rounded()
+                )
+                let coordinate = sourcePoints[sourceIndex].coordinate
+                points.append(RoutePoint(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            }
+        } else {
+            let availableIntervals = max(1, maximumPoints - sourceCount - 1)
+            let spacing = max(18.0, totalGeometryDistance / Double(availableIntervals))
+            let first = sourcePoints[0].coordinate
+            points.append(RoutePoint(latitude: first.latitude, longitude: first.longitude))
+
+            if sourceCount > 1 {
+                for index in 1..<sourceCount {
+                    let a = sourcePoints[index - 1].coordinate
+                    let b = sourcePoints[index].coordinate
+                    let start = CLLocation(latitude: a.latitude, longitude: a.longitude)
+                    let end = CLLocation(latitude: b.latitude, longitude: b.longitude)
+                    let distance = start.distance(from: end)
+                    let divisions = max(1, Int(ceil(distance / spacing)))
+                    for part in 1...divisions {
+                        let fraction = Double(part) / Double(divisions)
+                        points.append(RoutePoint(
+                            latitude: a.latitude + (b.latitude - a.latitude) * fraction,
+                            longitude: a.longitude + (b.longitude - a.longitude) * fraction
+                        ))
+                    }
                 }
             }
         }
-
-        if points.count > maximumPoints {
-            points = Array(points.prefix(maximumPoints - 1))
-        }
-        let lastCoordinate = sourcePoints[sourceCount - 1].coordinate
-        let lastPoint = RoutePoint(latitude: lastCoordinate.latitude, longitude: lastCoordinate.longitude)
-        if points.last?.latitude != lastPoint.latitude || points.last?.longitude != lastPoint.longitude {
-            points.append(lastPoint)
-        }
-
         let steps = route.steps.compactMap { step -> RouteStepPayload? in
             guard !step.instructions.isEmpty, step.polyline.pointCount > 0 else { return nil }
             let endpoint = step.polyline.points()[step.polyline.pointCount - 1].coordinate
