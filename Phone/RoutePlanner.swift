@@ -1,0 +1,114 @@
+import Foundation
+import MapKit
+import WatchConnectivity
+import CoreLocation
+
+struct RoutePoint: Codable {
+    let latitude: Double
+    let longitude: Double
+}
+
+struct NavigationPayload: Codable {
+    let destinationName: String
+    let points: [RoutePoint]
+    let instructions: [String]
+    let distances: [Double]
+}
+
+@MainActor
+final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var query = ""
+    @Published var results: [MKMapItem] = []
+    @Published var selectedName = ""
+    @Published var route: MKRoute?
+    @Published var status = "Search for a destination"
+    @Published var isSearching = false
+    private let locationManager = CLLocationManager()
+    private var currentLocation: CLLocation?
+
+    override init() {
+        super.init()
+        locationManager.delegate = self
+        locationManager.requestWhenInUseAuthorization()
+        locationManager.startUpdatingLocation()
+        if WCSession.isSupported() {
+            WCSession.default.activate()
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        currentLocation = locations.last
+    }
+
+    func search() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        isSearching = true
+        status = "Searching…"
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = text
+        request.region = MKCoordinateRegion(
+            center: currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 32.8032, longitude: 130.7079),
+            span: MKCoordinateSpan(latitudeDelta: 0.25, longitudeDelta: 0.25)
+        )
+        MKLocalSearch(request: request).start { [weak self] response, error in
+            Task { @MainActor in
+                self?.isSearching = false
+                self?.results = response?.mapItems ?? []
+                self?.status = error?.localizedDescription ?? (self?.results.isEmpty == true ? "No results found" : "Choose a destination")
+            }
+        }
+    }
+
+    func calculateRoute(to item: MKMapItem) {
+        guard let start = currentLocation else {
+            status = "Waiting for iPhone GPS…"
+            locationManager.requestLocation()
+            return
+        }
+        selectedName = item.name ?? "Destination"
+        status = "Calculating route…"
+        let request = MKDirections.Request()
+        request.source = MKMapItem(placemark: MKPlacemark(coordinate: start.coordinate))
+        request.destination = item
+        request.transportType = .walking
+        MKDirections(request: request).calculate { [weak self] response, error in
+            Task { @MainActor in
+                guard let route = response?.routes.first else {
+                    self?.status = error?.localizedDescription ?? "Route unavailable"
+                    return
+                }
+                self?.route = route
+                self?.status = "Route ready · \(Int(route.distance)) m"
+            }
+        }
+    }
+
+    func sendToWatch() {
+        guard let route, WCSession.default.isReachable else {
+            status = "Open the Watch app and keep it nearby, then try again."
+            return
+        }
+        let points = (0..<route.polyline.pointCount).map { index -> RoutePoint in
+            let coordinate = route.polyline.points()[index].coordinate
+            return RoutePoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        }
+        let steps = route.steps.filter { !$0.instructions.isEmpty }
+        let payload = NavigationPayload(
+            destinationName: selectedName,
+            points: points,
+            instructions: steps.map(\.instructions),
+            distances: steps.map(\.distance)
+        )
+        do {
+            let data = try JSONEncoder().encode(payload)
+            WCSession.default.sendMessage(["route": data], replyHandler: { [weak self] _ in
+                Task { @MainActor in self?.status = "Route sent to Apple Watch" }
+            }, errorHandler: { [weak self] error in
+                Task { @MainActor in self?.status = "Send failed: \(error.localizedDescription)" }
+            })
+        } catch {
+            status = "Could not prepare route"
+        }
+    }
+}
