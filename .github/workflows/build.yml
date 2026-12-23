@@ -25,7 +25,7 @@ jobs:
           test -f Watch/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :WKApplication' Watch/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' Watch/Info.plist
-          test "$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' Watch/Info.plist)" = "jp.truong280198"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' Watch/Info.plist)" = "jp.truong.watchnavigation"
       - name: Build iPhone Simulator app
         run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationPhone -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDerivedData" CODE_SIGNING_ALLOWED=NO build
       - name: Build Watch Simulator app
