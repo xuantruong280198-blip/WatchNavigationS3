@@ -16,6 +16,10 @@ targets:
     platform: iOS
     sources:
       - path: Phone
+    dependencies:
+      - target: WatchNavigationWatch
+        embed: true
+        codeSign: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation.phone
@@ -33,12 +37,13 @@ targets:
       path: Watch/Info.plist
       properties:
         CFBundleDisplayName: Watch Nav
-        WKWatchKitApp: true
+        WKApplication: true
         WKCompanionAppBundleIdentifier: jp.truong.watchnavigation.phone
         NSLocationWhenInUseUsageDescription: Your location is used for turn-by-turn navigation.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation.watchkitapp
+        SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: "4"
 schemes:
   WatchNavigationPhone:
