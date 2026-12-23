@@ -98,9 +98,30 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
             status = "Connect Apple Watch and open the Watch app first."
             return
         }
-        let points = (0..<route.polyline.pointCount).map { index -> RoutePoint in
-            let coordinate = route.polyline.points()[index].coordinate
-            return RoutePoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
+        let sourcePoints = route.polyline.points()
+        var points: [RoutePoint] = []
+        let maximumPoints = 2500
+        if route.polyline.pointCount > 0 {
+            let first = sourcePoints[0].coordinate
+            points.append(RoutePoint(latitude: first.latitude, longitude: first.longitude))
+        }
+        if route.polyline.pointCount > 1 {
+            for index in 1..<route.polyline.pointCount {
+                let a = sourcePoints[index - 1].coordinate
+                let b = sourcePoints[index].coordinate
+                let start = CLLocation(latitude: a.latitude, longitude: a.longitude)
+                let end = CLLocation(latitude: b.latitude, longitude: b.longitude)
+                let distance = start.distance(from: end)
+                let divisions = max(1, Int(ceil(distance / 18.0)))
+                for part in 1...divisions {
+                    let fraction = Double(part) / Double(divisions)
+                    let latitude = a.latitude + (b.latitude - a.latitude) * fraction
+                    let longitude = a.longitude + (b.longitude - a.longitude) * fraction
+                    points.append(RoutePoint(latitude: latitude, longitude: longitude))
+                    if points.count >= maximumPoints { break }
+                }
+                if points.count >= maximumPoints { break }
+            }
         }
         let steps = route.steps.filter { !$0.instructions.isEmpty }.compactMap { step -> RouteStepPayload? in
             guard step.polyline.pointCount > 0 else { return nil }
