@@ -21,7 +21,7 @@ struct NavigationPayload: Codable {
 }
 
 @MainActor
-final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate, WCSessionDelegate {
     @Published var query = ""
     @Published var results: [MKMapItem] = []
     @Published var selectedName = ""
@@ -40,6 +40,7 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
         if WCSession.isSupported() {
+            WCSession.default.delegate = self
             WCSession.default.activate()
         }
     }
@@ -56,6 +57,22 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
         if pendingDestination != nil {
             status = "Could not get your location: \(error.localizedDescription)"
         }
+    }
+
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor [weak self] in
+            if let error {
+                self?.status = "Apple Watch connection failed: \(error.localizedDescription)"
+            } else if activationState == .activated {
+                self?.status = "Apple Watch connection ready"
+            }
+        }
+    }
+
+    func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
     }
 
     func search() {
@@ -128,8 +145,17 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
             status = "Calculate a route first."
             return
         }
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
-            status = "Connect Apple Watch and open the Watch app first."
+        guard WCSession.isSupported() else {
+            status = "Apple Watch connectivity is not supported on this device."
+            return
+        }
+        let session = WCSession.default
+        guard session.activationState == .activated else {
+            status = "Waiting for Apple Watch connection…"
+            return
+        }
+        guard session.isPaired, session.isWatchAppInstalled else {
+            status = "Pair Apple Watch and install Watch Navigation first."
             return
         }
 
