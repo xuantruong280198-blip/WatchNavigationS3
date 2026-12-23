@@ -6,14 +6,12 @@ struct WatchMapView: View {
     @State private var crownZoom = 1.0
 
     var body: some View {
-        VStack(spacing: 3) {
-            Text(navigation.destination)
-                .font(.system(size: 11, weight: .semibold))
-                .lineLimit(1)
-
-            Map(coordinateRegion: .constant(navigation.zoomedRegion(scale: crownZoom)),
+        ZStack {
+            Map(
+                coordinateRegion: .constant(navigation.zoomedRegion(scale: crownZoom)),
                 showsUserLocation: true,
-                annotationItems: mapPins) { item in
+                annotationItems: mapPins
+            ) { item in
                 MapAnnotation(coordinate: item.coordinate) {
                     if item.isDestination {
                         Image(systemName: "mappin.and.ellipse")
@@ -27,25 +25,51 @@ struct WatchMapView: View {
                 }
             }
             .focusable()
-            .digitalCrownRotation($crownZoom, from: 0.5, through: 4.0, by: 0.1,
-                                  sensitivity: .medium, isContinuous: false,
-                                  isHapticFeedbackEnabled: true)
+            .digitalCrownRotation(
+                $crownZoom,
+                from: 0.5,
+                through: 4.0,
+                by: 0.1,
+                sensitivity: .medium,
+                isContinuous: false,
+                isHapticFeedbackEnabled: true
+            )
+            .ignoresSafeArea()
 
-            VStack(spacing: 1) {
-                Text(navigation.instruction)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                if let distance = navigation.distanceToNextStep, distance > 0 {
-                    Text(distance >= 1000
-                         ? String(format: "%.1f km", distance / 1000)
-                         : "\(Int(distance)) m")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.yellow)
+            VStack(spacing: 0) {
+                Text(navigation.destination)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.72))
+                    .clipShape(Capsule())
+
+                Spacer(minLength: 4)
+
+                VStack(spacing: 2) {
+                    Text(navigation.instruction)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+
+                    if let distance = navigation.distanceToNextStep, distance > 0 {
+                        Text(distance >= 1000
+                             ? String(format: "%.1f km", distance / 1000)
+                             : "\(Int(distance)) m")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.yellow)
+                    }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .background(Color.black.opacity(0.78))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
             }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
         }
-        .padding(4)
     }
 
     private var mapPins: [WatchPin] {
