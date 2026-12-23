@@ -28,12 +28,15 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
     @Published var route: MKRoute?
     @Published var status = "Search for a destination"
     @Published var isSearching = false
+
     private let locationManager = CLLocationManager()
     private var currentLocation: CLLocation?
+    private var pendingDestination: MKMapItem?
 
     override init() {
         super.init()
         locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyBest
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
         if WCSession.isSupported() {
@@ -43,48 +46,79 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         currentLocation = locations.last
+        if let destination = pendingDestination, currentLocation != nil {
+            pendingDestination = nil
+            calculateRoute(to: destination)
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        if pendingDestination != nil {
+            status = "Could not get your location: \(error.localizedDescription)"
+        }
     }
 
     func search() {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else {
+            status = "Enter a place or address."
+            return
+        }
+
         isSearching = true
+        results = []
+        route = nil
+        selectedName = ""
         status = "Searching…"
+
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = text
         request.region = MKCoordinateRegion(
             center: currentLocation?.coordinate ?? CLLocationCoordinate2D(latitude: 32.8032, longitude: 130.7079),
             span: MKCoordinateSpan(latitudeDelta: 0.25, longitudeDelta: 0.25)
         )
+
         MKLocalSearch(request: request).start { [weak self] response, error in
             Task { @MainActor in
-                self?.isSearching = false
-                self?.results = response?.mapItems ?? []
-                self?.status = error?.localizedDescription ?? (self?.results.isEmpty == true ? "No results found" : "Choose a destination")
+                guard let self else { return }
+                self.isSearching = false
+                self.results = response?.mapItems ?? []
+                if let error {
+                    self.status = error.localizedDescription
+                } else {
+                    self.status = self.results.isEmpty ? "No results found" : "Choose a destination"
+                }
             }
         }
     }
 
     func calculateRoute(to item: MKMapItem) {
         guard let start = currentLocation else {
+            pendingDestination = item
             status = "Waiting for iPhone GPS…"
             locationManager.requestLocation()
             return
         }
+
+        pendingDestination = nil
         selectedName = item.name ?? "Destination"
+        route = nil
         status = "Calculating route…"
+
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start.coordinate))
         request.destination = item
         request.transportType = .walking
+
         MKDirections(request: request).calculate { [weak self] response, error in
             Task { @MainActor in
+                guard let self else { return }
                 guard let route = response?.routes.first else {
-                    self?.status = error?.localizedDescription ?? "Route unavailable"
+                    self.status = error?.localizedDescription ?? "Route unavailable"
                     return
                 }
-                self?.route = route
-                self?.status = "Route ready · \(Int(route.distance)) m"
+                self.route = route
+                self.status = "Route ready · \(Int(route.distance)) m"
             }
         }
     }
@@ -98,33 +132,62 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
             status = "Connect Apple Watch and open the Watch app first."
             return
         }
+
         let sourcePoints = route.polyline.points()
-        var points: [RoutePoint] = []
-        let maximumPoints = 2500
-        if route.polyline.pointCount > 0 {
-            let first = sourcePoints[0].coordinate
-            points.append(RoutePoint(latitude: first.latitude, longitude: first.longitude))
+        let sourceCount = route.polyline.pointCount
+        guard sourceCount > 0 else {
+            status = "Route geometry is unavailable."
+            return
         }
-        if route.polyline.pointCount > 1 {
-            for index in 1..<route.polyline.pointCount {
+
+        // Adapt the sampling interval to the complete route length so long routes
+        // are not cut off before the destination when the payload reaches its limit.
+        var totalGeometryDistance: CLLocationDistance = 0
+        if sourceCount > 1 {
+            for index in 1..<sourceCount {
+                let a = sourcePoints[index - 1].coordinate
+                let b = sourcePoints[index].coordinate
+                totalGeometryDistance += CLLocation(latitude: a.latitude, longitude: a.longitude)
+                    .distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
+            }
+        }
+
+        let maximumPoints = 2500
+        let availableIntervals = max(1, maximumPoints - sourceCount - 1)
+        let spacing = max(18.0, totalGeometryDistance / Double(availableIntervals))
+        var points: [RoutePoint] = []
+        let first = sourcePoints[0].coordinate
+        points.append(RoutePoint(latitude: first.latitude, longitude: first.longitude))
+
+        if sourceCount > 1 {
+            for index in 1..<sourceCount {
                 let a = sourcePoints[index - 1].coordinate
                 let b = sourcePoints[index].coordinate
                 let start = CLLocation(latitude: a.latitude, longitude: a.longitude)
                 let end = CLLocation(latitude: b.latitude, longitude: b.longitude)
                 let distance = start.distance(from: end)
-                let divisions = max(1, Int(ceil(distance / 18.0)))
+                let divisions = max(1, Int(ceil(distance / spacing)))
                 for part in 1...divisions {
                     let fraction = Double(part) / Double(divisions)
-                    let latitude = a.latitude + (b.latitude - a.latitude) * fraction
-                    let longitude = a.longitude + (b.longitude - a.longitude) * fraction
-                    points.append(RoutePoint(latitude: latitude, longitude: longitude))
-                    if points.count >= maximumPoints { break }
+                    points.append(RoutePoint(
+                        latitude: a.latitude + (b.latitude - a.latitude) * fraction,
+                        longitude: a.longitude + (b.longitude - a.longitude) * fraction
+                    ))
                 }
-                if points.count >= maximumPoints { break }
             }
         }
-        let steps = route.steps.filter { !$0.instructions.isEmpty }.compactMap { step -> RouteStepPayload? in
-            guard step.polyline.pointCount > 0 else { return nil }
+
+        if points.count > maximumPoints {
+            points = Array(points.prefix(maximumPoints - 1))
+        }
+        let lastCoordinate = sourcePoints[sourceCount - 1].coordinate
+        let lastPoint = RoutePoint(latitude: lastCoordinate.latitude, longitude: lastCoordinate.longitude)
+        if points.last?.latitude != lastPoint.latitude || points.last?.longitude != lastPoint.longitude {
+            points.append(lastPoint)
+        }
+
+        let steps = route.steps.compactMap { step -> RouteStepPayload? in
+            guard !step.instructions.isEmpty, step.polyline.pointCount > 0 else { return nil }
             let endpoint = step.polyline.points()[step.polyline.pointCount - 1].coordinate
             return RouteStepPayload(
                 instruction: step.instructions,
@@ -132,17 +195,19 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
                 endLongitude: endpoint.longitude
             )
         }
+
         let payload = NavigationPayload(
             destinationName: selectedName,
             points: points,
             steps: steps
         )
+
         do {
             let data = try JSONEncoder().encode(payload)
             WCSession.default.transferUserInfo(["route": data])
             status = "Route queued for Apple Watch"
         } catch {
-            status = "Could not prepare route"
+            status = "Could not prepare route: \(error.localizedDescription)"
         }
     }
 }
