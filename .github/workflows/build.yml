@@ -5,9 +5,14 @@ on:
   push:
     branches: [ main ]
 
+concurrency:
+  group: watchnavigation-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -20,14 +25,19 @@ jobs:
           test -f Watch/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :WKApplication' Watch/Info.plist
           /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' Watch/Info.plist
-      - name: Build iPhone app and embedded Watch app
+          test "$(/usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' Watch/Info.plist)" = "jp.truong280198"
+      - name: Build iPhone Simulator app
         run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationPhone -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDerivedData" CODE_SIGNING_ALLOWED=NO build
-      - name: Build Watch app
+      - name: Build Watch Simulator app
         run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationWatch -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDerivedData" CODE_SIGNING_ALLOWED=NO build
-      - name: Upload build products
+      - name: Build iPhone device app (unsigned)
+        run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationPhone -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDeviceDerivedData" CODE_SIGNING_ALLOWED=NO build
+      - name: Build Watch device app (unsigned)
+        run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationWatch -destination 'generic/platform=watchOS' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDeviceDerivedData" CODE_SIGNING_ALLOWED=NO build
+      - name: Upload simulator build products
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: WatchNavigationS3-build
+          name: WatchNavigationS3-simulator-build
           path: ${{ runner.temp }}/WatchNavigationDerivedData/Build/Products/Debug-*
           if-no-files-found: error
