@@ -34,6 +34,7 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
     @Published var location: CLLocation?
     @Published var routeReceived = false
     @Published var distanceToNextStep: CLLocationDistance?
+
     private let locationManager = CLLocationManager()
     private var steps: [WatchRouteStep] = []
     private var stepIndex = 0
@@ -45,6 +46,7 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
         locationManager.distanceFilter = 5
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
+
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -52,9 +54,10 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let latest = locations.last else { return }
+        guard let latest = locations.last, latest.horizontalAccuracy >= 0 else { return }
+        let previous = location
         location = latest
-        updateGuidance()
+        updateGuidance(previousLocation: previous)
     }
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
@@ -69,7 +72,9 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
 
     private func receiveRoute(_ message: [String: Any]) {
         guard let data = message["route"] as? Data,
-              let payload = try? JSONDecoder().decode(WatchRoutePayload.self, from: data) else { return }
+              let payload = try? JSONDecoder().decode(WatchRoutePayload.self, from: data),
+              !payload.points.isEmpty else { return }
+
         DispatchQueue.main.async {
             self.destination = payload.destinationName
             self.points = payload.points
@@ -82,12 +87,24 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
         }
     }
 
-    private func updateGuidance() {
-        guard let current = location, stepIndex < steps.count else { return }
-        let target = steps[stepIndex].endpoint
-        let distance = current.distance(from: target)
-        distanceToNextStep = distance
-        if distance <= 35 {
+    private func updateGuidance(previousLocation: CLLocation?) {
+        guard let current = location, !steps.isEmpty else { return }
+
+        while steps.indices.contains(stepIndex) {
+            let target = steps[stepIndex].endpoint
+            let distance = current.distance(from: target)
+            distanceToNextStep = distance
+
+            let previousDistance = previousLocation?.distance(from: target)
+            let passedEndpoint: Bool
+            if let previousDistance {
+                passedEndpoint = previousDistance <= 55 && distance > previousDistance + 8
+            } else {
+                passedEndpoint = false
+            }
+
+            guard distance <= 35 || passedEndpoint else { return }
+
             stepIndex += 1
             if steps.indices.contains(stepIndex) {
                 instruction = steps[stepIndex].instruction
@@ -96,6 +113,7 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
                 instruction = "You have arrived"
                 distanceToNextStep = 0
                 WKInterfaceDevice.current().play(.success)
+                return
             }
         }
     }
@@ -104,7 +122,9 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
         let center = location?.coordinate ?? points.first?.coordinate
             ?? CLLocationCoordinate2D(latitude: 32.8032, longitude: 130.7079)
         let span = max(0.0015, min(0.08, 0.02 / scale))
-        return MKCoordinateRegion(center: center,
-                                  span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))
+        return MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+        )
     }
 }
