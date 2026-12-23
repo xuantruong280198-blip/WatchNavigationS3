@@ -1,0 +1,22 @@
+name: Build WatchNavigationS3
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Show schemes
+        run: xcodebuild -list -project WatchNavigationS3.xcodeproj
+      - name: Build iPhone app
+        run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationPhone -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Build Watch app
+        run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationPhone -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
