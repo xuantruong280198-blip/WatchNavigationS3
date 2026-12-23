@@ -1,0 +1,47 @@
+name: WatchNavigationS3
+options:
+  bundleIdPrefix: jp.truong.watchnavigation
+  deploymentTarget:
+    iOS: "15.0"
+    watchOS: "8.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  WatchNavigationPhone:
+    type: application
+    platform: iOS
+    sources:
+      - path: Phone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation.phone
+        INFOPLIST_KEY_CFBundleDisplayName: Watch Navigation
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Your location is used to show your position and calculate routes.
+        INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: Your location is used to keep navigation updated.
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  WatchNavigationWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation.watchkitapp
+        INFOPLIST_KEY_CFBundleDisplayName: Watch Nav
+        INFOPLIST_KEY_WKApplication: YES
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: jp.truong.watchnavigation.phone
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Your location is used for turn-by-turn navigation.
+        TARGETED_DEVICE_FAMILY: "4"
+schemes:
+  WatchNavigationPhone:
+    build:
+      targets:
+        WatchNavigationPhone: all
+        WatchNavigationWatch: all
+    run:
+      config: Debug
