@@ -19,7 +19,7 @@ targets:
         embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation.phone
+        PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation
         INFOPLIST_KEY_CFBundleDisplayName: Watch Navigation
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Your location is used to show your position and calculate routes.
         INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: Your location is used to keep navigation updated.
@@ -35,7 +35,7 @@ targets:
       properties:
         CFBundleDisplayName: Watch Nav
         WKApplication: true
-        WKCompanionAppBundleIdentifier: jp.truong.watchnavigation.phone
+        WKCompanionAppBundleIdentifier: jp.truong.watchnavigation
         NSLocationWhenInUseUsageDescription: Your location is used for turn-by-turn navigation.
     settings:
       base:
