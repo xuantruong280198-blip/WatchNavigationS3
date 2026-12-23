@@ -14,9 +14,13 @@ jobs:
         run: brew install xcodegen
       - name: Generate Xcode project
         run: xcodegen generate
-      - name: Validate project generation
-        run: xcodebuild -list -project WatchNavigationS3.xcodeproj
-      - name: Build iPhone app
+      - name: Validate generated project and Watch metadata
+        run: |
+          xcodebuild -list -project WatchNavigationS3.xcodeproj
+          test -f Watch/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :WKApplication' Watch/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' Watch/Info.plist
+      - name: Build iPhone app and embedded Watch app
         run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationPhone -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDerivedData" CODE_SIGNING_ALLOWED=NO build
       - name: Build Watch app
         run: xcodebuild -project WatchNavigationS3.xcodeproj -scheme WatchNavigationWatch -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$RUNNER_TEMP/WatchNavigationDerivedData" CODE_SIGNING_ALLOWED=NO build
