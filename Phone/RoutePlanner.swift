@@ -8,11 +8,16 @@ struct RoutePoint: Codable {
     let longitude: Double
 }
 
+struct RouteStepPayload: Codable {
+    let instruction: String
+    let endLatitude: Double
+    let endLongitude: Double
+}
+
 struct NavigationPayload: Codable {
     let destinationName: String
     let points: [RoutePoint]
-    let instructions: [String]
-    let distances: [Double]
+    let steps: [RouteStepPayload]
 }
 
 @MainActor
@@ -85,28 +90,36 @@ final class RoutePlanner: NSObject, ObservableObject, CLLocationManagerDelegate 
     }
 
     func sendToWatch() {
-        guard let route, WCSession.default.isReachable else {
-            status = "Open the Watch app and keep it nearby, then try again."
+        guard let route else {
+            status = "Calculate a route first."
+            return
+        }
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
+            status = "Connect Apple Watch and open the Watch app first."
             return
         }
         let points = (0..<route.polyline.pointCount).map { index -> RoutePoint in
             let coordinate = route.polyline.points()[index].coordinate
             return RoutePoint(latitude: coordinate.latitude, longitude: coordinate.longitude)
         }
-        let steps = route.steps.filter { !$0.instructions.isEmpty }
+        let steps = route.steps.filter { !$0.instructions.isEmpty }.compactMap { step -> RouteStepPayload? in
+            guard step.polyline.pointCount > 0 else { return nil }
+            let endpoint = step.polyline.points()[step.polyline.pointCount - 1].coordinate
+            return RouteStepPayload(
+                instruction: step.instructions,
+                endLatitude: endpoint.latitude,
+                endLongitude: endpoint.longitude
+            )
+        }
         let payload = NavigationPayload(
             destinationName: selectedName,
             points: points,
-            instructions: steps.map(\.instructions),
-            distances: steps.map(\.distance)
+            steps: steps
         )
         do {
             let data = try JSONEncoder().encode(payload)
-            WCSession.default.sendMessage(["route": data], replyHandler: { [weak self] _ in
-                Task { @MainActor in self?.status = "Route sent to Apple Watch" }
-            }, errorHandler: { [weak self] error in
-                Task { @MainActor in self?.status = "Send failed: \(error.localizedDescription)" }
-            })
+            WCSession.default.transferUserInfo(["route": data])
+            status = "Route queued for Apple Watch"
         } catch {
             status = "Could not prepare route"
         }
