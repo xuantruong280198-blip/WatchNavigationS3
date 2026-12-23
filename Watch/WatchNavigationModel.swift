@@ -7,14 +7,24 @@ import WatchKit
 struct WatchRoutePoint: Codable {
     let latitude: Double
     let longitude: Double
-    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+    var coordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+}
+
+struct WatchRouteStep: Codable {
+    let instruction: String
+    let endLatitude: Double
+    let endLongitude: Double
+    var endpoint: CLLocation {
+        CLLocation(latitude: endLatitude, longitude: endLongitude)
+    }
 }
 
 struct WatchRoutePayload: Codable {
     let destinationName: String
     let points: [WatchRoutePoint]
-    let instructions: [String]
-    let distances: [Double]
+    let steps: [WatchRouteStep]
 }
 
 final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate, CLLocationManagerDelegate {
@@ -23,14 +33,16 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
     @Published var instruction = "Send a route from your iPhone"
     @Published var location: CLLocation?
     @Published var routeReceived = false
+    @Published var distanceToNextStep: CLLocationDistance?
     private let locationManager = CLLocationManager()
+    private var steps: [WatchRouteStep] = []
     private var stepIndex = 0
-    private var instructions: [String] = []
-    private var distances: [Double] = []
 
     override init() {
         super.init()
         locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        locationManager.distanceFilter = 5
         locationManager.requestWhenInUseAuthorization()
         locationManager.startUpdatingLocation()
         if WCSession.isSupported() {
@@ -46,39 +58,53 @@ final class WatchNavigationModel: NSObject, ObservableObject, WCSessionDelegate,
     }
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
-    func session(_ session: WCSession, didReceiveMessage message: [String : Any]) {
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        receiveRoute(message)
+    }
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        receiveRoute(userInfo)
+    }
+
+    private func receiveRoute(_ message: [String: Any]) {
         guard let data = message["route"] as? Data,
               let payload = try? JSONDecoder().decode(WatchRoutePayload.self, from: data) else { return }
         DispatchQueue.main.async {
             self.destination = payload.destinationName
             self.points = payload.points
-            self.instructions = payload.instructions
-            self.distances = payload.distances
+            self.steps = payload.steps
             self.stepIndex = 0
-            self.instruction = payload.instructions.first ?? "Follow the route"
             self.routeReceived = true
+            self.instruction = payload.steps.first?.instruction ?? "Follow the route"
+            self.distanceToNextStep = nil
             WKInterfaceDevice.current().play(.notification)
         }
     }
 
     private func updateGuidance() {
-        guard let location, stepIndex < instructions.count else { return }
-        let remaining = distances.indices.contains(stepIndex) ? distances[stepIndex] : 0
-        if remaining < 45 {
+        guard let current = location, stepIndex < steps.count else { return }
+        let target = steps[stepIndex].endpoint
+        let distance = current.distance(from: target)
+        distanceToNextStep = distance
+        if distance <= 35 {
             stepIndex += 1
-            if instructions.indices.contains(stepIndex) {
-                instruction = instructions[stepIndex]
+            if steps.indices.contains(stepIndex) {
+                instruction = steps[stepIndex].instruction
                 WKInterfaceDevice.current().play(.directionUp)
             } else {
                 instruction = "You have arrived"
+                distanceToNextStep = 0
                 WKInterfaceDevice.current().play(.success)
             }
         }
     }
 
     func zoomedRegion(scale: Double) -> MKCoordinateRegion {
-        let center = location?.coordinate ?? points.first?.coordinate ?? CLLocationCoordinate2D(latitude: 32.8032, longitude: 130.7079)
-        let span = max(0.002, min(0.08, 0.02 / scale))
-        return MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))
+        let center = location?.coordinate ?? points.first?.coordinate
+            ?? CLLocationCoordinate2D(latitude: 32.8032, longitude: 130.7079)
+        let span = max(0.0015, min(0.08, 0.02 / scale))
+        return MKCoordinateRegion(center: center,
+                                  span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))
     }
 }
