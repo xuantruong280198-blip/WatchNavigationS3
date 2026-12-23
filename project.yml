@@ -8,8 +8,6 @@ options:
 settings:
   base:
     SWIFT_VERSION: 5.0
-    DEVELOPMENT_TEAM: ""
-    CODE_SIGNING_ALLOWED: NO
 targets:
   WatchNavigationPhone:
     type: application
@@ -19,7 +17,6 @@ targets:
     dependencies:
       - target: WatchNavigationWatch
         embed: true
-        codeSign: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: jp.truong.watchnavigation.phone
